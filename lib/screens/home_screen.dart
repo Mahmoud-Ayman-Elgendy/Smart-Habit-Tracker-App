@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../models/habit.dart';
 import '../models/quote.dart';
+import '../providers/auth_provider.dart';
 import '../providers/habit_provider.dart';
 import '../providers/settings_provider.dart';
 import '../services/quote_service.dart';
+import '../utils/habit_icons.dart';
 import 'habit_form_screen.dart';
 import 'settings_screen.dart';
 
@@ -68,12 +70,32 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   Widget build(BuildContext context) {
     final habits = context.watch<HabitProvider>();
-    final name = context.watch<SettingsProvider>().userName;
+    final auth = context.watch<AuthProvider>();
+    final savedName = context.watch<SettingsProvider>().userName;
+    final name = savedName.isNotEmpty ? savedName : auth.displayName;
 
     return Scaffold(
       appBar: AppBar(
         title: Text(name.isEmpty ? 'Smart Habit Tracker' : 'Hi, $name 👋'),
         actions: [
+          if (auth.available)
+            habits.syncing
+                ? const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 12),
+                    child: SizedBox(
+                      height: 20,
+                      width: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                  )
+                : Tooltip(
+                    message: habits.cloudActive
+                        ? 'Backed up to cloud'
+                        : 'Guest mode (local only)',
+                    child: Icon(habits.cloudActive
+                        ? Icons.cloud_done
+                        : Icons.cloud_off),
+                  ),
           IconButton(
             icon: const Icon(Icons.settings),
             onPressed: () => Navigator.push(
@@ -167,11 +189,24 @@ class _HomeScreenState extends State<HomeScreen> {
       return const Center(child: CircularProgressIndicator());
     }
     if (habits.habits.isEmpty) {
-      return const Center(
-        child: Text('No habits yet.\nTap "Add habit" to start!',
-            textAlign: TextAlign.center),
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('No habits yet.\nTap "Add habit" to start!',
+                textAlign: TextAlign.center),
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: habits.addSamples,
+              icon: const Icon(Icons.auto_awesome),
+              label: const Text('Add sample habits'),
+            ),
+          ],
+        ),
       );
     }
+
+    final cs = Theme.of(context).colorScheme;
     return ListView.builder(
       padding: const EdgeInsets.only(bottom: 90),
       itemCount: habits.habits.length,
@@ -181,7 +216,7 @@ class _HomeScreenState extends State<HomeScreen> {
           key: ValueKey(habit.id),
           direction: DismissDirection.endToStart,
           confirmDismiss: (_) => _confirmDelete(habit),
-          onDismissed: (_) => habits.deleteHabit(habit.id!),
+          onDismissed: (_) => habits.deleteHabit(habit.id),
           background: Container(
             alignment: Alignment.centerRight,
             padding: const EdgeInsets.only(right: 20),
@@ -189,9 +224,13 @@ class _HomeScreenState extends State<HomeScreen> {
             child: const Icon(Icons.delete, color: Colors.white),
           ),
           child: ListTile(
-            leading: Checkbox(
-              value: habit.isDone,
-              onChanged: (_) => habits.toggleDone(habit),
+            leading: CircleAvatar(
+              backgroundColor:
+                  habit.isDone ? cs.primary : cs.surfaceContainerHighest,
+              child: Icon(
+                HabitIcons.byIndex(habit.iconIndex),
+                color: habit.isDone ? cs.onPrimary : cs.onSurfaceVariant,
+              ),
             ),
             title: Text(
               habit.title,
@@ -203,8 +242,18 @@ class _HomeScreenState extends State<HomeScreen> {
             subtitle: Text(habit.description.isEmpty
                 ? habit.category
                 : '${habit.category} • ${habit.description}'),
-            trailing: Chip(
-              label: Text(habit.isDone ? 'Done' : 'Not done'),
+            trailing: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Checkbox(
+                  value: habit.isDone,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  onChanged: (_) => habits.toggleDone(habit),
+                ),
+                Text(habit.isDone ? 'Done' : 'Not done',
+                    style: const TextStyle(fontSize: 10)),
+              ],
             ),
             onTap: () => _openForm(habit: habit),
           ),

@@ -13,49 +13,59 @@ class DatabaseHelper {
     return _db!;
   }
 
+  static const _createSql = '''
+    CREATE TABLE habits(
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      description TEXT,
+      category TEXT,
+      icon_index INTEGER NOT NULL DEFAULT 0,
+      is_done INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT
+    )
+  ''';
+
   Future<Database> _open() async {
     final path = join(await getDatabasesPath(), 'habits.db');
     return openDatabase(
       path,
-      version: 1,
-      onCreate: (db, version) {
-        return db.execute('''
-          CREATE TABLE habits(
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            title TEXT NOT NULL,
-            description TEXT,
-            category TEXT,
-            is_done INTEGER NOT NULL DEFAULT 0,
-            created_at TEXT
-          )
-        ''');
+      version: 2,
+      onCreate: (db, version) => db.execute(_createSql),
+      onUpgrade: (db, oldVersion, newVersion) async {
+        // v1 -> v2: new schema (text ids, user_id, icon_index)
+        await db.execute('DROP TABLE IF EXISTS habits');
+        await db.execute(_createSql);
       },
     );
   }
 
-  // CREATE
-  Future<int> insert(Habit habit) async {
+  // CREATE / UPDATE
+  Future<void> upsert(String userId, Habit habit) async {
     final db = await database;
-    return db.insert('habits', habit.toMap()..remove('id'));
+    await db.insert(
+      'habits',
+      {...habit.toMap(), 'user_id': userId},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
   }
 
   // READ
-  Future<List<Habit>> getAll() async {
+  Future<List<Habit>> getAll(String userId) async {
     final db = await database;
-    final rows = await db.query('habits', orderBy: 'id DESC');
+    final rows = await db.query(
+      'habits',
+      where: 'user_id = ?',
+      whereArgs: [userId],
+      orderBy: 'created_at DESC',
+    );
     return rows.map(Habit.fromMap).toList();
   }
 
-  // UPDATE
-  Future<int> update(Habit habit) async {
-    final db = await database;
-    return db.update('habits', habit.toMap(),
-        where: 'id = ?', whereArgs: [habit.id]);
-  }
-
   // DELETE
-  Future<int> delete(int id) async {
+  Future<void> delete(String userId, String id) async {
     final db = await database;
-    return db.delete('habits', where: 'id = ?', whereArgs: [id]);
+    await db.delete('habits',
+        where: 'id = ? AND user_id = ?', whereArgs: [id, userId]);
   }
 }
