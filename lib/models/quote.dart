@@ -1,5 +1,5 @@
-/// Model for the JSON returned by https://dummyjson.com/quotes/random
-/// Example: {"id": 7, "quote": "...", "author": "..."}
+/// Dart model for the daily quote returned by the REST API
+/// (Lecture 9: "Convert JSON into a Dart Model").
 class Quote {
   final int id;
   final String text;
