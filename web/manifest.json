@@ -1,6 +1,6 @@
 {
-    "name": "smart_habit_tracker_app",
-    "short_name": "smart_habit_tracker_app",
+    "name": "smart_habit_tracker",
+    "short_name": "smart_habit_tracker",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",

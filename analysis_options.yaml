@@ -15,9 +15,9 @@ analyzer:
     - android/**
     - ios/**
     - web/**
-    - windows/**
-    - macos/**
-    - linux/**
+  errors:
+    # The course lectures import package:flutter/material.dart, so the app does too.
+    deprecated_member_use: ignore
 
 linter:
   # The lint rules applied to this project can be customized in the
