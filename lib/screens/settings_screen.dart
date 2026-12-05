@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import '../providers/auth_provider.dart';
+
 import '../providers/habit_provider.dart';
 import '../providers/settings_provider.dart';
+import '../widgets/glass_app_bar.dart';
 
+/// Settings saved with SharedPreferences (Lecture 9) and shown with
+/// Switch widgets and a validated text field (Lecture 6).
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
 
@@ -29,153 +32,126 @@ class _SettingsScreenState extends State<SettingsScreen> {
     super.dispose();
   }
 
+  Future<void> _saveName() async {
+    if (!(_formKey.currentState?.validate() ?? false)) return;
+    await context.read<SettingsProvider>().setUserName(_nameCtrl.text);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Name saved')),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final settings = context.watch<SettingsProvider>();
-    final auth = context.watch<AuthProvider>();
-    final habits = context.watch<HabitProvider>();
-
     return Scaffold(
-      appBar: AppBar(title: const Text('Settings')),
+      appBar: glassAppBar(context, title: const Text('Settings')),
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            _buildAccountCard(auth, habits),
-            const SizedBox(height: 12),
-            SwitchListTile(
-              title: const Text('Dark mode'),
-              subtitle: const Text('Saved with SharedPreferences'),
-              value: settings.darkMode,
-              onChanged: settings.setDarkMode,
-            ),
-            const Divider(),
-            const SizedBox(height: 12),
-            Form(
-              key: _formKey,
-              child: Column(
-                children: [
-                  TextFormField(
-                    controller: _nameCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Display name',
-                      prefixIcon: Icon(Icons.person_outline),
-                      border: OutlineInputBorder(),
+        child: Center(
+          child: SingleChildScrollView(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 520),
+              child: Padding(
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Form(
+                      key: _formKey,
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: TextFormField(
+                              controller: _nameCtrl,
+                              autovalidateMode:
+                                  AutovalidateMode.onUserInteraction,
+                              decoration: const InputDecoration(
+                                labelText: 'Your name',
+                                hintText: 'Shown in the greeting',
+                                prefixIcon: Icon(Icons.person_outline),
+                                border: OutlineInputBorder(),
+                              ),
+                              validator: (value) {
+                                final v = value?.trim() ?? '';
+                                if (v.isNotEmpty && v.length < 2) {
+                                  return 'Use at least 2 characters';
+                                }
+                                if (v.length > 30) {
+                                  return 'Keep it under 30 characters';
+                                }
+                                return null;
+                              },
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: ElevatedButton(
+                              onPressed: _saveName,
+                              child: const Text('Save'),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                    validator: (value) {
-                      if (value == null || value.trim().isEmpty) {
-                        return 'Please enter your name';
-                      }
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: 16),
-                  FilledButton(
-                    onPressed: () async {
-                      if (!(_formKey.currentState?.validate() ?? false)) {
-                        return;
-                      }
-                      final messenger = ScaffoldMessenger.of(context);
-                      await settings.setUserName(_nameCtrl.text.trim());
-                      messenger.showSnackBar(
-                        const SnackBar(content: Text('Name saved')),
-                      );
-                    },
-                    child: const Text('Save name'),
-                  ),
-                ],
+                    const SizedBox(height: 16),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Dark mode'),
+                      subtitle: const Text('Saved on this device'),
+                      value: settings.darkMode,
+                      onChanged: (v) =>
+                          context.read<SettingsProvider>().setDarkMode(v),
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Show daily quote'),
+                      subtitle: const Text('Loaded from a REST API'),
+                      value: settings.showQuote,
+                      onChanged: (v) =>
+                          context.read<SettingsProvider>().setShowQuote(v),
+                    ),
+                    const SizedBox(height: 24),
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.logout),
+                      label: const Text('Sign out'),
+                      onPressed: _signOut,
+                    ),
+                  ],
+                ),
               ),
             ),
-          ],
+          ),
         ),
       ),
     );
   }
 
-  Widget _buildAccountCard(AuthProvider auth, HabitProvider habits) {
-    final nav = Navigator.of(context);
-
-    if (!auth.available) {
-      return const Card(
-        child: ListTile(
-          leading: Icon(Icons.cloud_off),
-          title: Text('Local mode'),
-          subtitle: Text('Firebase is not configured. Data is saved on this '
-              'device only (SQLite).'),
-        ),
-      );
-    }
-
-    if (auth.loggedIn) {
-      return Card(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const CircleAvatar(child: Icon(Icons.person)),
-                title: Text(auth.displayName.isEmpty
-                    ? 'Account'
-                    : auth.displayName),
-                subtitle: Text(auth.email),
-              ),
-              if (habits.syncError != null)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: Text(habits.syncError!,
-                      style: const TextStyle(color: Colors.red)),
-                ),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: habits.syncing ? null : habits.sync,
-                      icon: habits.syncing
-                          ? const SizedBox(
-                              height: 16,
-                              width: 16,
-                              child:
-                                  CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.sync),
-                      label: const Text('Sync now'),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: FilledButton.icon(
-                      onPressed: () async {
-                        await auth.signOut();
-                        nav.popUntil((r) => r.isFirst);
-                      },
-                      icon: const Icon(Icons.logout),
-                      label: const Text('Sign out'),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    // guest
-    return Card(
-      child: ListTile(
-        leading: const Icon(Icons.person_off_outlined),
-        title: const Text('Guest mode'),
-        subtitle: const Text('Sign in to back up your habits to the cloud.'),
-        trailing: FilledButton(
-          onPressed: () {
-            auth.exitGuest();
-            nav.popUntil((r) => r.isFirst);
-          },
-          child: const Text('Sign in'),
-        ),
+  /// Ask first, then remove the account, photo and habits from this device
+  /// and go back to the sign-up screen (Lecture 5: AlertDialog).
+  Future<void> _signOut() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Sign out?'),
+        content: const Text(
+            'Your account, photo and habits are stored only on this device, so they will be deleted.'),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel')),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Sign out')),
+        ],
       ),
     );
+    if (ok != true || !mounted) return;
+    final habits = context.read<HabitProvider>();
+    final settings = context.read<SettingsProvider>();
+    Navigator.of(context).popUntil((route) => route.isFirst);
+    await habits.clearAll();
+    await settings.signOut();
   }
 }

@@ -1,15 +1,26 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+
 import '../models/habit.dart';
-import '../models/quote.dart';
-import '../providers/auth_provider.dart';
 import '../providers/habit_provider.dart';
+import '../providers/quote_provider.dart';
 import '../providers/settings_provider.dart';
-import '../services/quote_service.dart';
-import '../utils/habit_icons.dart';
+import '../services/sound.dart';
+import '../widgets/habit_tile.dart';
+import '../widgets/progress_card.dart';
+import '../widgets/quote_card.dart';
+import '../widgets/stats_card.dart';
+import '../widgets/stats_row.dart';
+import 'category_screen.dart';
+import 'habit_details_screen.dart';
 import 'habit_form_screen.dart';
 import 'settings_screen.dart';
+import '../widgets/glass_card.dart';
+import '../widgets/glass_app_bar.dart';
 
+/// Main screen: TabBar with "Today" (habit list) and "Categories" (grid).
+/// The selected category filter is lifted up here so both tabs share it
+/// (Lecture 7: lifting state up).
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -18,247 +29,465 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  late Future<Quote> _quoteFuture;
+  String? selectedCategory;
 
-  @override
-  void initState() {
-    super.initState();
-    _quoteFuture = QuoteService().fetchQuote();
-  }
+  void _setCategory(String? value) => setState(() => selectedCategory = value);
 
-  void _refreshQuote() {
-    setState(() {
-      _quoteFuture = QuoteService().fetchQuote();
-    });
-  }
-
-  Future<void> _openForm({Habit? habit}) async {
-    final provider = context.read<HabitProvider>();
-    final result = await Navigator.push<Habit>(
+  Future<void> _addHabit() async {
+    // Lecture 6: push a form, wait for the returned result with pop(result).
+    final habit = await Navigator.push<Habit>(
       context,
-      MaterialPageRoute(builder: (_) => HabitFormScreen(habit: habit)),
+      MaterialPageRoute(builder: (_) => const HabitFormScreen()),
     );
-    if (result == null) return;
-    if (habit == null) {
-      await provider.addHabit(result);
-    } else {
-      await provider.updateHabit(result);
-    }
-  }
-
-  Future<bool> _confirmDelete(Habit habit) async {
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Delete habit?'),
-        content: Text('"${habit.title}" will be removed permanently.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Delete'),
-          ),
-        ],
-      ),
+    if (habit == null || !mounted) return;
+    await context.read<HabitProvider>().add(habit);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Added "${habit.title}"')),
     );
-    return ok ?? false;
   }
 
   @override
   Widget build(BuildContext context) {
-    final habits = context.watch<HabitProvider>();
-    final auth = context.watch<AuthProvider>();
-    final savedName = context.watch<SettingsProvider>().userName;
-    final name = savedName.isNotEmpty ? savedName : auth.displayName;
-
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(name.isEmpty ? 'Smart Habit Tracker' : 'Hi, $name 👋'),
-        actions: [
-          if (auth.available)
-            habits.syncing
-                ? const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 12),
-                    child: SizedBox(
-                      height: 20,
-                      width: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                  )
-                : Tooltip(
-                    message: habits.cloudActive
-                        ? 'Backed up to cloud'
-                        : 'Guest mode (local only)',
-                    child: Icon(habits.cloudActive
-                        ? Icons.cloud_done
-                        : Icons.cloud_off),
-                  ),
-          IconButton(
-            icon: const Icon(Icons.settings),
-            onPressed: () => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const SettingsScreen()),
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: glassAppBar(
+          context,
+          title: const Text('Smart Habit Tracker'),
+          actions: [
+            IconButton(
+              tooltip: 'Settings',
+              icon: const Icon(Icons.settings),
+              onPressed: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(builder: (_) => const SettingsScreen()),
+              ),
             ),
-          ),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _openForm(),
-        icon: const Icon(Icons.add),
-        label: const Text('Add habit'),
-      ),
-      body: SafeArea(
-        child: Column(
-          children: [
-            _buildQuoteCard(),
-            _buildProgress(habits),
-            Expanded(child: _buildList(habits)),
           ],
+          bottom: TabBar(
+            onTap: (_) => tapFeedback(),
+            tabs: const [
+              Tab(icon: Icon(Icons.today), text: 'Today'),
+              Tab(icon: Icon(Icons.grid_view), text: 'Categories'),
+            ],
+          ),
         ),
-      ),
-    );
-  }
-
-  // REST API section: loading / success / error states
-  Widget _buildQuoteCard() {
-    return Card(
-      margin: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: FutureBuilder<Quote>(
-          future: _quoteFuture,
-          builder: (context, snapshot) {
-            Widget content;
-            if (snapshot.connectionState != ConnectionState.done) {
-              content = const Center(child: CircularProgressIndicator());
-            } else if (snapshot.hasError) {
-              content = const Text('Could not load the daily quote. '
-                  'Check your internet connection.');
-            } else {
-              final q = snapshot.data!;
-              content = Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('“${q.text}”',
-                      style: const TextStyle(
-                          fontSize: 15, fontStyle: FontStyle.italic)),
-                  const SizedBox(height: 6),
-                  Text('— ${q.author}',
-                      style: const TextStyle(fontWeight: FontWeight.w600)),
-                ],
-              );
-            }
-            return Row(
-              children: [
-                const Icon(Icons.format_quote),
-                const SizedBox(width: 12),
-                Expanded(child: content),
-                IconButton(
-                  icon: const Icon(Icons.refresh),
-                  onPressed: _refreshQuote,
+        body: SafeArea(
+          child: TabBarView(
+            children: [
+              TodayTab(
+                selectedCategory: selectedCategory,
+                onCategoryChanged: _setCategory,
+              ),
+              // Tapping a category opens its own screen with its own tool.
+              CategoriesTab(
+                onSelect: (category) => Navigator.push(
+                  context,
+                  MaterialPageRoute<void>(
+                      builder: (_) => CategoryScreen(category: category)),
                 ),
-              ],
-            );
-          },
+              ),
+            ],
+          ),
+        ),
+        floatingActionButton: FloatingActionButton.extended(
+          onPressed: _addHabit,
+          icon: const Icon(Icons.add),
+          label: const Text('Add habit'),
         ),
       ),
     );
   }
+}
 
-  Widget _buildProgress(HabitProvider habits) {
-    final value = habits.total == 0 ? 0.0 : habits.doneCount / habits.total;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('Today: ${habits.doneCount} / ${habits.total} done',
-              style: const TextStyle(fontWeight: FontWeight.w600)),
-          const SizedBox(height: 6),
-          LinearProgressIndicator(value: value, minHeight: 8),
-        ],
-      ),
-    );
+/// How the habit list can be ordered (bonus feature: sorting).
+enum HabitSort { newest, name, streak, unfinished }
+
+class TodayTab extends StatefulWidget {
+  const TodayTab({
+    super.key,
+    required this.selectedCategory,
+    required this.onCategoryChanged,
+  });
+  final String? selectedCategory;
+  final ValueChanged<String?> onCategoryChanged;
+
+  @override
+  State<TodayTab> createState() => _TodayTabState();
+}
+
+class _TodayTabState extends State<TodayTab> {
+  String _query = '';
+  HabitSort _sort = HabitSort.newest;
+
+  /// Search and sort on top of the category filter.
+  List<Habit> _visible(HabitProvider provider) {
+    // A copy, because byCategory returns an unmodifiable view when there is
+    // no category filter and sorting below needs a list it can reorder.
+    var items = List<Habit>.of(provider.byCategory(widget.selectedCategory));
+    final q = _query.trim().toLowerCase();
+    if (q.isNotEmpty) {
+      items = items
+          .where((h) =>
+              h.title.toLowerCase().contains(q) ||
+              h.description.toLowerCase().contains(q) ||
+              h.category.toLowerCase().contains(q))
+          .toList();
+    }
+    switch (_sort) {
+      case HabitSort.newest:
+        items.sort((a, b) => (b.id ?? 0).compareTo(a.id ?? 0));
+      case HabitSort.name:
+        items.sort(
+            (a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+      case HabitSort.streak:
+        items.sort(
+            (a, b) => provider.streakOf(b.id).compareTo(provider.streakOf(a.id)));
+      case HabitSort.unfinished:
+        items.sort((a, b) {
+          if (a.isDone == b.isDone) return 0;
+          return a.isDone ? 1 : -1;
+        });
+    }
+    return items;
   }
 
-  Widget _buildList(HabitProvider habits) {
-    if (habits.loading) {
+  @override
+  Widget build(BuildContext context) {
+    final provider = context.watch<HabitProvider>();
+    if (provider.isLoading) {
       return const Center(child: CircularProgressIndicator());
     }
-    if (habits.habits.isEmpty) {
+    if (provider.error != null) {
       return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('No habits yet.\nTap "Add habit" to start!',
-                textAlign: TextAlign.center),
-            const SizedBox(height: 12),
-            OutlinedButton.icon(
-              onPressed: habits.addSamples,
-              icon: const Icon(Icons.auto_awesome),
-              label: const Text('Add sample habits'),
-            ),
-          ],
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(provider.error!, textAlign: TextAlign.center),
+              const SizedBox(height: 12),
+              ElevatedButton(
+                onPressed: () => context.read<HabitProvider>().load(),
+                child: const Text('Try again'),
+              ),
+            ],
+          ),
         ),
       );
     }
 
-    final cs = Theme.of(context).colorScheme;
-    return ListView.builder(
-      padding: const EdgeInsets.only(bottom: 90),
-      itemCount: habits.habits.length,
-      itemBuilder: (context, index) {
-        final habit = habits.habits[index];
-        return Dismissible(
-          key: ValueKey(habit.id),
-          direction: DismissDirection.endToStart,
-          confirmDismiss: (_) => _confirmDelete(habit),
-          onDismissed: (_) => habits.deleteHabit(habit.id),
-          background: Container(
-            alignment: Alignment.centerRight,
-            padding: const EdgeInsets.only(right: 20),
-            color: Colors.red,
-            child: const Icon(Icons.delete, color: Colors.white),
+    final items = _visible(provider);
+
+    // Wide screens: keep the list a readable width (Lecture 4).
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 640),
+        // Lecture 5: pull to refresh. Here it reloads habits and the quote.
+        child: RefreshIndicator(
+          onRefresh: () async {
+            await context.read<HabitProvider>().load();
+            if (context.mounted) await context.read<QuoteProvider>().fetch();
+          },
+          child: ListView.separated(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+            itemCount: items.length + 1,
+            separatorBuilder: (context, index) =>
+                index == 0 ? const SizedBox.shrink() : const Divider(height: 1),
+            itemBuilder: (context, index) {
+              if (index == 0) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const ProgressCard(),
+                    const StatsRow(),
+                    const StatsCard(),
+                    const QuoteCard(),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: DropdownMenu<String?>(
+                            width: 200,
+                            label: const Text('Category'),
+                            initialSelection: widget.selectedCategory,
+                            dropdownMenuEntries: [
+                              const DropdownMenuEntry<String?>(
+                                  value: null, label: 'All categories'),
+                              ...context
+                                  .watch<SettingsProvider>()
+                                  .categories
+                                  .map(
+                                    (c) => DropdownMenuEntry<String?>(
+                                        value: c, label: c),
+                                  ),
+                            ],
+                            onSelected: widget.onCategoryChanged,
+                          ),
+                        ),
+                        PopupMenuButton<HabitSort>(
+                          tooltip: 'Sort habits',
+                          icon: const Icon(Icons.sort),
+                          initialValue: _sort,
+                          onSelected: (value) => setState(() => _sort = value),
+                          itemBuilder: (context) => const [
+                            PopupMenuItem(
+                                value: HabitSort.newest,
+                                child: Text('Newest first')),
+                            PopupMenuItem(
+                                value: HabitSort.name,
+                                child: Text('Name A to Z')),
+                            PopupMenuItem(
+                                value: HabitSort.streak,
+                                child: Text('Longest streak')),
+                            PopupMenuItem(
+                                value: HabitSort.unfinished,
+                                child: Text('Unfinished first')),
+                          ],
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      onChanged: (value) => setState(() => _query = value),
+                      decoration: InputDecoration(
+                        hintText: 'Search habits',
+                        prefixIcon: const Icon(Icons.search),
+                        isDense: true,
+                        border: const OutlineInputBorder(),
+                        suffixIcon: _query.isEmpty
+                            ? null
+                            : IconButton(
+                                tooltip: 'Clear search',
+                                icon: const Icon(Icons.close),
+                                onPressed: () => setState(() => _query = ''),
+                              ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    if (items.isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 32),
+                        child: Center(
+                          child: Text(
+                            provider.total == 0
+                                ? 'No habits yet. Tap "Add habit" to create one.'
+                                : _query.isNotEmpty
+                                    ? 'Nothing matches "$_query".'
+                                    : 'No habits in this category.',
+                            textAlign: TextAlign.center,
+                          ),
+                        ),
+                      ),
+                  ],
+                );
+              }
+              final habit = items[index - 1];
+              return _DismissibleHabit(habit: habit);
+            },
           ),
-          child: ListTile(
-            leading: CircleAvatar(
-              backgroundColor:
-                  habit.isDone ? cs.primary : cs.surfaceContainerHighest,
-              child: Icon(
-                HabitIcons.byIndex(habit.iconIndex),
-                color: habit.isDone ? cs.onPrimary : cs.onSurfaceVariant,
+        ),
+      ),
+    );
+  }
+}
+
+/// Lecture 5: swipe to delete with Dismissible (key + confirm + onDismissed).
+class _DismissibleHabit extends StatelessWidget {
+  const _DismissibleHabit({required this.habit});
+  final Habit habit;
+
+  @override
+  Widget build(BuildContext context) {
+    return Dismissible(
+      key: ValueKey(habit.id),
+      direction: DismissDirection.endToStart,
+      background: Container(
+        alignment: Alignment.centerRight,
+        padding: const EdgeInsets.only(right: 20),
+        color: Colors.red,
+        child: const Icon(Icons.delete, color: Colors.white),
+      ),
+      confirmDismiss: (_) async {
+        return await showDialog<bool>(
+              context: context,
+              builder: (context) => AlertDialog(
+                title: const Text('Delete habit?'),
+                content: Text('"${habit.title}" will be removed.'),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context, false),
+                    child: const Text('Cancel'),
+                  ),
+                  TextButton(
+                    onPressed: () => Navigator.pop(context, true),
+                    child: const Text('Delete'),
+                  ),
+                ],
               ),
+            ) ??
+            false;
+      },
+      onDismissed: (_) {
+        final provider = context.read<HabitProvider>();
+        provider.remove(habit.id!);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Deleted "${habit.title}"'),
+            action: SnackBarAction(
+              label: 'Undo',
+              onPressed: () => provider.add(habit),
             ),
-            title: Text(
-              habit.title,
-              style: TextStyle(
-                decoration:
-                    habit.isDone ? TextDecoration.lineThrough : null,
-              ),
-            ),
-            subtitle: Text(habit.description.isEmpty
-                ? habit.category
-                : '${habit.category} • ${habit.description}'),
-            trailing: Column(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Checkbox(
-                  value: habit.isDone,
-                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  onChanged: (_) => habits.toggleDone(habit),
-                ),
-                Text(habit.isDone ? 'Done' : 'Not done',
-                    style: const TextStyle(fontSize: 10)),
-              ],
-            ),
-            onTap: () => _openForm(habit: habit),
           ),
         );
       },
+      child: HabitTile(
+        habit: habit,
+        onTap: () => Navigator.push(
+          context,
+          MaterialPageRoute<void>(
+            builder: (_) => HabitDetailsScreen(habitId: habit.id!),
+          ),
+        ),
+      ),
     );
+  }
+}
+
+/// Lecture 4: GridView of categories plus a small Table of totals.
+class CategoriesTab extends StatelessWidget {
+  const CategoriesTab({super.key, required this.onSelect});
+  final ValueChanged<String> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final provider = context.watch<HabitProvider>();
+    final width = MediaQuery.sizeOf(context).width;
+    final columns = width < 600 ? 2 : 3;
+
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 840),
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Table(
+              border: TableBorder.all(color: Colors.grey),
+              children: [
+                const TableRow(children: [
+                  Padding(padding: EdgeInsets.all(8), child: Text('Total')),
+                  Padding(padding: EdgeInsets.all(8), child: Text('Done today')),
+                  Padding(padding: EdgeInsets.all(8), child: Text('Remaining')),
+                ]),
+                TableRow(children: [
+                  Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Text('${provider.total}')),
+                  Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Text('${provider.doneCount}')),
+                  Padding(
+                      padding: const EdgeInsets.all(8),
+                      child: Text('${provider.total - provider.doneCount}')),
+                ]),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton.icon(
+                icon: const Icon(Icons.add),
+                label: const Text('Add category'),
+                onPressed: () => _askNewCategory(context),
+              ),
+            ),
+            const SizedBox(height: 12),
+            GridView.count(
+              crossAxisCount: columns,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              mainAxisSpacing: 12,
+              crossAxisSpacing: 12,
+              children: [
+                for (final category in context.watch<SettingsProvider>().categories)
+                  _CategoryCard(
+                    category: category,
+                    habits: provider.byCategory(category),
+                    onTap: () => onSelect(category),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CategoryCard extends StatelessWidget {
+  const _CategoryCard({
+    required this.category,
+    required this.habits,
+    required this.onTap,
+  });
+  final String category;
+  final List<Habit> habits;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final done = habits.where((h) => h.isDone).length;
+    final progress = habits.isEmpty ? 0.0 : done / habits.length;
+    return GlassCard(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () {
+          tapFeedback();
+          onTap();
+        },
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(categoryIcon(category), size: 36),
+              const SizedBox(height: 8),
+              Text(category,
+                  style: const TextStyle(fontWeight: FontWeight.bold)),
+              Text('$done / ${habits.length} done'),
+              const SizedBox(height: 8),
+              LinearProgressIndicator(value: progress),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Lecture 5: AlertDialog with a TextField to add a custom category.
+Future<void> _askNewCategory(BuildContext context) async {
+  final controller = TextEditingController();
+  final name = await showDialog<String>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: const Text('New category'),
+      content: TextField(
+        controller: controller,
+        autofocus: true,
+        decoration: const InputDecoration(labelText: 'Category name'),
+      ),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+        FilledButton(
+            onPressed: () => Navigator.pop(ctx, controller.text),
+            child: const Text('Add')),
+      ],
+    ),
+  );
+  if (name != null && context.mounted) {
+    await context.read<SettingsProvider>().addCategory(name);
   }
 }
