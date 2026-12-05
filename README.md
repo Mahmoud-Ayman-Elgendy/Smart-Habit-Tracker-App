@@ -1,17 +1,26 @@
-# smart_habit_tracker_app
+# Smart Habit Tracker (Flutter)
 
-A new Flutter project.
+## Run
+1. flutter create .        (inside this folder, to generate android/ ios/ folders)
+2. Add INTERNET permission to android/app/src/main/AndroidManifest.xml (inside <manifest>, before <application>):
+       <uses-permission android:name="android.permission.INTERNET"/>
+3. flutter pub get
+4. flutter run             (use an Android emulator or phone; SQLite does not work on Flutter Web)
 
-## Getting Started
+## Course topics covered
+| Requirement | Where |
+|---|---|
+| Add / edit / delete habits | home_screen.dart, habit_form_screen.dart, Dismissible |
+| ListView | ListView.builder in home_screen.dart |
+| Done / Not Done | Checkbox + toggleDone in habit_provider.dart |
+| Form + validation | habit_form_screen.dart, settings_screen.dart |
+| Navigation | Navigator.push / pop (result returned from form) |
+| State management | Provider + ChangeNotifier (providers/) |
+| SharedPreferences | settings_provider.dart (dark mode, user name) |
+| SQLite | db/database_helper.dart |
+| REST API | services/quote_service.dart (dummyjson.com/quotes/random) |
+| JSON -> Dart model | models/quote.dart (Quote.fromJson) |
 
-This project is a starting point for a Flutter application.
-
-A few resources to get you started if this is your first Flutter project:
-
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
-
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+## Team
+- Name 1 — ID
+- Name 2 — ID
